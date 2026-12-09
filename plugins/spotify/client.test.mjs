@@ -76,6 +76,44 @@ test("device selection excludes uncontrollable players and transfers with playba
     await client.transfer(devices[0].id)
 })
 
+test("resume remembers the selected inactive player across reloads and refreshes its ID", async (t) => {
+    let deviceID = "original"
+    let available = true
+    let playbackRequests = 0
+    const { client, path } = await fixture(t, async (url, options) => {
+        const endpoint = new URL(url)
+        if (endpoint.pathname === "/v1/me/player/devices") {
+            return Response.json({ devices: available ? [{ id: deviceID, name: "My computer", type: "Computer", is_active: false, is_restricted: false }] : [] })
+        }
+        if (endpoint.pathname === "/v1/me/player/play") {
+            playbackRequests++
+            assert.equal(endpoint.searchParams.get("device_id"), deviceID)
+            assert.equal(options.method, "PUT")
+            if (playbackRequests === 2) assert.deepEqual(JSON.parse(options.body), { uris: ["spotify:track:test"] })
+        }
+        return new Response(null, { status: 204 })
+    })
+    await client.transfer(deviceID)
+    const reloaded = new SpotifyClient(path)
+    t.after(() => reloaded.close())
+    await reloaded.play()
+    deviceID = "renewed"
+    await reloaded.play("spotify:track:test")
+    assert.equal(JSON.parse(await readFile(`${path}.device`, "utf8")).id, "renewed")
+    available = false
+    await assert.rejects(reloaded.play(), /saved Spotify player is unavailable/)
+    assert.equal(playbackRequests, 2)
+})
+
+test("resume without a saved preference uses Spotify's active player", async (t) => {
+    const { client } = await fixture(t, async (url, options) => {
+        assert.equal(url, "https://api.spotify.com/v1/me/player/play")
+        assert.equal(options.method, "PUT")
+        return new Response(null, { status: 204 })
+    })
+    await client.play()
+})
+
 test("search encodes user text; rate limiting blocks subsequent API requests", async (t) => {
     let calls = 0
     const { client } = await fixture(t, async (url) => {

@@ -105,14 +105,43 @@ export class SpotifyClient {
         const result = await this.request("/me/player/devices")
         return (result?.devices ?? []).filter((device) => device.id && !device.is_restricted)
     }
-    transfer(deviceID) {
-        return this.request("/me/player", "PUT", { device_ids: [deviceID], play: true })
+    async transfer(deviceID) {
+        const device = (await this.devices()).find((device) => device.id === deviceID)
+        if (!device) throw new Error("Selected Spotify player is unavailable. Run /spotify-device again.")
+        await this.request("/me/player", "PUT", { device_ids: [deviceID], play: true })
+        await this.rememberDevice(device)
+    }
+    async rememberDevice(device) {
+        const path = `${this.cachePath}.device`
+        const temporary = `${path}.${randomUUID()}`
+        try {
+            await writeFile(temporary, JSON.stringify({ id: device.id, name: device.name, type: device.type }), { mode: 0o600, flag: "wx" })
+            await rename(temporary, path)
+        } finally { await unlink(temporary).catch(() => {}) }
+    }
+    async playbackDevice() {
+        let saved
+        try { saved = JSON.parse(await readFile(`${this.cachePath}.device`, "utf8")) }
+        catch (error) {
+            if (error.code === "ENOENT") return undefined
+            throw new Error("Could not read the saved Spotify player. Run /spotify-device to select it again.")
+        }
+        const devices = await this.devices()
+        const matches = devices.filter((device) => device.name === saved.name && device.type === saved.type)
+        const device = devices.find((device) => device.id === saved.id) || (matches.length === 1 ? matches[0] : undefined)
+        if (!device) throw new Error("Your saved Spotify player is unavailable or ambiguous. Open Spotify on that device, or choose another with /spotify-device.")
+        if (device.id !== saved.id) await this.rememberDevice(device)
+        return device.id
     }
     async search(query) {
         const result = await this.request(`/search?${new URLSearchParams({ q: query, type: "track", limit: "10" })}`)
         return result?.tracks?.items?.filter(Boolean) ?? []
     }
-    play(uri) { return this.request("/me/player/play", "PUT", uri ? { uris: [uri] } : undefined) }
+    async play(uri) {
+        const deviceID = await this.playbackDevice()
+        const query = deviceID ? `?${new URLSearchParams({ device_id: deviceID })}` : ""
+        return this.request(`/me/player/play${query}`, "PUT", uri ? { uris: [uri] } : undefined)
+    }
     pause() { return this.request("/me/player/pause", "PUT") }
     next() { return this.request("/me/player/next", "POST") }
     previous() { return this.request("/me/player/previous", "POST") }
