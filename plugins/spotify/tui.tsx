@@ -101,9 +101,8 @@ export default Plugin.define({
             if (deviceID && !disposed) await spotify.transfer(deviceID)
         }
         const togglePlayback = async () => {
-            const current: Playback | null = await spotify.current()
             if (disposed) return
-            await (current?.is_playing ? spotify.pause() : spotify.play())
+            await spotify.toggle()
         }
         const showQueue = async () => {
             const result = await spotify.queue()
@@ -188,7 +187,7 @@ export default Plugin.define({
                     </Show>
                     <box flexDirection="row" gap={2} marginTop={1}>
                         <text fg={api.theme.text.base} onMouseUp={() => void run(() => spotify.previous())}> ⏮ </text>
-                        <text fg={api.theme.text.feedback.info.base} onMouseUp={() => void run(() => playback()?.is_playing ? spotify.pause() : spotify.play())}>{playback()?.is_playing ? " ❚❚ " : " ▶ "}</text>
+                        <text fg={api.theme.text.feedback.info.base} onMouseUp={() => void run(togglePlayback)}>{playback()?.is_playing ? " ❚❚ " : " ▶ "}</text>
                         <text fg={api.theme.text.base} onMouseUp={() => void run(() => spotify.next())}> ⏭ </text>
                         <text fg={api.theme.text.muted} onMouseUp={() => void run(() => spotify.stop())}> ⏹ </text>
                         <Show when={busy()}><text fg={api.theme.text.muted}>…</text></Show>

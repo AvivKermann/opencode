@@ -93,7 +93,13 @@ export class SpotifyClient {
             throw new Error("Spotify rate limited; waiting before retrying.")
         }
         if (response.status === 401) throw new Error("Spotify authorization was rejected. Run /spotify-login.")
-        if (response.status === 403) throw new Error("Spotify denied access. Check Premium/app access, or run /spotify-login to grant playback permissions.")
+        if (response.status === 403) {
+            const payload = await response.json().catch(() => ({}))
+            const detail = payload.error
+            const reason = typeof detail?.reason === "string" ? detail.reason : ""
+            const message = typeof detail?.message === "string" ? detail.message : "Forbidden"
+            throw new Error(`Spotify rejected ${method} ${path.split("?")[0]} (403): ${reason ? `${reason}: ` : ""}${message}`)
+        }
         if (response.status === 404) throw new Error("No active Spotify device. Run /spotify-device to select a player and start playback.")
         if (!response.ok) throw new Error(`Spotify request failed (${response.status}).`)
         if (response.status === 204 || method !== "GET") return null
@@ -131,16 +137,24 @@ export class SpotifyClient {
         const device = devices.find((device) => device.id === saved.id) || (matches.length === 1 ? matches[0] : undefined)
         if (!device) throw new Error("Your saved Spotify player is unavailable or ambiguous. Open Spotify on that device, or choose another with /spotify-device.")
         if (device.id !== saved.id) await this.rememberDevice(device)
-        return device.id
+        return device
     }
     async search(query) {
         const result = await this.request(`/search?${new URLSearchParams({ q: query, type: "track", limit: "10" })}`)
         return result?.tracks?.items?.filter(Boolean) ?? []
     }
     async play(uri) {
-        const deviceID = await this.playbackDevice()
-        const query = deviceID ? `?${new URLSearchParams({ device_id: deviceID })}` : ""
+        const device = await this.playbackDevice()
+        if (!uri && device && !device.is_active) {
+            return this.request("/me/player", "PUT", { device_ids: [device.id], play: true })
+        }
+        const query = uri && device ? `?${new URLSearchParams({ device_id: device.id })}` : ""
         return this.request(`/me/player/play${query}`, "PUT", uri ? { uris: [uri] } : undefined)
+    }
+    async toggle() {
+        const current = await this.current()
+        this.controller.signal.throwIfAborted()
+        return current?.is_playing ? this.pause() : this.play()
     }
     pause() { return this.request("/me/player/pause", "PUT") }
     next() { return this.request("/me/player/next", "POST") }

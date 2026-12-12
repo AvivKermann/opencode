@@ -80,6 +80,7 @@ test("resume remembers the selected inactive player across reloads and refreshes
     let deviceID = "original"
     let available = true
     let playbackRequests = 0
+    let transfers = 0
     const { client, path } = await fixture(t, async (url, options) => {
         const endpoint = new URL(url)
         if (endpoint.pathname === "/v1/me/player/devices") {
@@ -89,7 +90,10 @@ test("resume remembers the selected inactive player across reloads and refreshes
             playbackRequests++
             assert.equal(endpoint.searchParams.get("device_id"), deviceID)
             assert.equal(options.method, "PUT")
-            if (playbackRequests === 2) assert.deepEqual(JSON.parse(options.body), { uris: ["spotify:track:test"] })
+            assert.deepEqual(JSON.parse(options.body), { uris: ["spotify:track:test"] })
+        } else if (endpoint.pathname === "/v1/me/player") {
+            transfers++
+            assert.deepEqual(JSON.parse(options.body), { device_ids: [deviceID], play: true })
         }
         return new Response(null, { status: 204 })
     })
@@ -102,7 +106,8 @@ test("resume remembers the selected inactive player across reloads and refreshes
     assert.equal(JSON.parse(await readFile(`${path}.device`, "utf8")).id, "renewed")
     available = false
     await assert.rejects(reloaded.play(), /saved Spotify player is unavailable/)
-    assert.equal(playbackRequests, 2)
+    assert.equal(playbackRequests, 1)
+    assert.equal(transfers, 2)
 })
 
 test("resume without a saved preference uses Spotify's active player", async (t) => {
@@ -112,6 +117,41 @@ test("resume without a saved preference uses Spotify's active player", async (t)
         return new Response(null, { status: 204 })
     })
     await client.play()
+})
+
+test("toggle reads live playback and resumes an active saved player without retargeting it", async (t) => {
+    let playing = true
+    const commands = []
+    const { client, path } = await fixture(t, async (url, options) => {
+        const endpoint = new URL(url)
+        if (options.method === "GET") {
+            if (endpoint.pathname === "/v1/me/player") return Response.json({ is_playing: playing })
+            assert.equal(endpoint.pathname, "/v1/me/player/devices")
+            return Response.json({ devices: [{ id: "saved", name: "Computer", type: "Computer", is_active: true }] })
+        }
+        assert.equal(endpoint.search, "", "active resume must not retarget the device")
+        if (endpoint.pathname.endsWith("/pause")) {
+            assert.equal(playing, true, "must not pause an already-paused player")
+            playing = false
+        } else {
+            assert.equal(endpoint.pathname, "/v1/me/player/play")
+            assert.equal(playing, false, "must not resume an already-playing player")
+            playing = true
+        }
+        commands.push(endpoint.pathname)
+        return new Response(null, { status: 204 })
+    })
+    await writeFile(`${path}.device`, JSON.stringify({ id: "saved", name: "Computer", type: "Computer" }))
+    await client.toggle()
+    await client.toggle()
+    assert.deepEqual(commands, ["/v1/me/player/pause", "/v1/me/player/play"])
+})
+
+test("403 reports the Spotify player restriction rather than misdiagnosing authentication", async (t) => {
+    const { client } = await fixture(t, async () => Response.json({ error: {
+        status: 403, reason: "RESTRICTION_VIOLATED", message: "Player command failed: Restriction violated",
+    } }, { status: 403 }))
+    await assert.rejects(client.pause(), /PUT \/me\/player\/pause \(403\): RESTRICTION_VIOLATED: Player command failed/)
 })
 
 test("search encodes user text; rate limiting blocks subsequent API requests", async (t) => {
