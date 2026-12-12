@@ -23,7 +23,7 @@ Keep these inputs separate from your own analysis.
 
 Launch exactly three fresh general subagents in parallel.
 Omit sessionID when starting each child.
-Give each child only the factual inputs, common rules, and its assigned lens.
+Give every child the full set of factual inputs and source references, the common rules, and its assigned lens.
 Do not pass parent conversation history, prior reviews, or other reviewers' findings.
 Keep reports in child replies rather than shared repository files.
 
@@ -47,20 +47,10 @@ Flag vague names, unexplained boolean arguments, or nesting that hides the norma
 a specific rename, guard clause, or small extraction makes the intent easier to follow.
 Use the project's conventions and applicable language best practices.
 
-For every object, struct, record, or equivalent data model added or changed by the PR,
-review each field individually. Compare its name and type with what producers write and
-consumers expect. Does the name describe the value, and does the type express that meaning
-at this layer? Keep a clear domain name and correct a mismatched type rather than adding
-a type suffix to the name. For example, `createdAt` represents an instant: use a timestamp
-type internally and format it as text where the wire contract requires it. `name` naturally
-holds a string. For `id`, follow the identifier contract: use an integer for an integer ID
-and preserve an opaque identifier even if its characters happen to be digits.
-Trace the same value through changed parameters, return values, and collection keys.
-Look for lost meaning: closed sets passed as arbitrary text, distinct IDs that callers
-can swap, quantities with unclear units, or empty strings that conflate absence with a
-valid value. Repeated parsing, casts, and branches on magic literals are useful clues.
-Prefer an existing domain type when it clarifies use. Keep free text, opaque tokens, and
-open-ended external values as such; do not invent wrappers or enums without a concrete benefit.
+For each field in a new or changed model, check that its name describes the value and its
+type matches what it represents. For example, an internal `createdAt` should be a timestamp;
+format it as text at the wire boundary if required. Apply the same check to parameters,
+return values, and collection keys.
 Review the fields together, too. Can independent flags contradict each other? Must callers
 keep parallel lists aligned or unpack a generic map with the same known keys? If so, consider
 a single state, a collection of records, or a named record, using the language's own idioms.
@@ -95,6 +85,9 @@ Collect all three reports before producing the final review.
 If a reviewer cannot finish, report that review as incomplete.
 Merge duplicate findings while preserving reviewer attribution and distinct evidence.
 Keep disagreements visible. Do not discard findings through majority voting.
+If reports conflict on a fact, send the disputed question and all relevant source references
+back to the original reviewers. Each verifies the evidence and makes the final call on its
+own finding. The parent summarizes their conclusions and labels any remaining conflict unresolved.
 Carry concrete readability suggestions into a separate low-priority section of the final
 review, even when there are blocking defects. Group repeated instances of the same issue.
 Report findings by severity, the reviewed SHAs, reviewer coverage, and blocked checks.
