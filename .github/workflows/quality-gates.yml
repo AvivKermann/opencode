@@ -18,6 +18,19 @@ jobs:
         with:
           node-version: "26"
 
+      - name: Lint agent guidance with Ratchet
+        env:
+          RATCHET_VERSION: v0.1.4
+          RATCHET_SHA256: b39f0b4fdbc4666da8f439330899095671246e89b428162d3c6a760ff983bf54
+        run: |
+          asset="ratchet-$RATCHET_VERSION-x86_64-unknown-linux-gnu"
+          archive="$RUNNER_TEMP/$asset.tar.gz"
+          url="https://github.com/itsthecsguy/ratchet/releases/download/$RATCHET_VERSION"
+          curl -fsSL --retry 3 "$url/$asset.tar.gz" -o "$archive"
+          echo "$RATCHET_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" "$asset/ratchet"
+          PATH="$RUNNER_TEMP/$asset:$PATH" npm run quality:guidance
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -46,11 +59,6 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -58,6 +66,11 @@ jobs:
           else
             npm install --no-audit --no-fund
           fi
+
+      - name: Install the review renderer for its offline controls
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/skill-python" -r skills/summarize-change/requirements.txt
+          echo "PYTHONPATH=$RUNNER_TEMP/skill-python" >> "$GITHUB_ENV"
 
       - name: Run positive and negative controls
         run: npm run test:agents:controls

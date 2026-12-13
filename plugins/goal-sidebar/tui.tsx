@@ -52,6 +52,24 @@ const GoalRpc = Rpc.define({
 export default Plugin.define({
     id: "local.goal-sidebar",
     setup(api) {
+        api.keymap.layer(() => ({
+            mode: "global",
+            enabled: () => api.ui.router.current().type === "session",
+            commands: [{
+                id: "goal-sidebar.open", title: "Show session goal", bind: "<leader>o", palette: true,
+                run: () => {
+                    const route = api.ui.router.current()
+                    if (route.type !== "session") return
+                    api.ui.dialog.show(() => (
+                        <box paddingX={3} paddingY={1}>
+                            <GoalPanel api={api} sessionID={route.sessionID} dialog />
+                        </box>
+                    ))
+                    api.ui.dialog.set({ size: "medium", centered: true })
+                },
+            }],
+            bindings: ["goal-sidebar.open"],
+        }))
         return api.ui.slot({
             after: "sidebar.content",
             render: (props) => <GoalPanel api={api} sessionID={props.sessionID} />,
@@ -59,7 +77,7 @@ export default Plugin.define({
     },
 })
 
-function GoalPanel(props: { api: Plugin.Context; sessionID: string }) {
+function GoalPanel(props: { api: Plugin.Context; sessionID: string; dialog?: boolean }) {
     const theme = props.api.theme
     const rpc = props.api.client.rpc(GoalRpc)
     const [goal, { refetch }] = createResource(() => props.sessionID, async (sessionID) => {
@@ -81,10 +99,34 @@ function GoalPanel(props: { api: Plugin.Context; sessionID: string }) {
         complete: theme.text.feedback.success.base,
     }
     const labels = { active: "Active", paused: "Paused", complete: "Complete" }
+    const actions = () => {
+        if (!props.dialog || goal.error || !goal()) return []
+        const status = goal()!.status
+        return [
+            ...(status === "active" ? [{ name: "pause", key: "p" }] : []),
+            ...(status === "paused" ? [{ name: "resume", key: "r" }] : []),
+            { name: "clear", key: "x" },
+        ]
+    }
+    const update = async (action: string) => {
+        try {
+            await props.api.client.session.command({ sessionID: props.sessionID, name: "goal", text: action })
+            if (action === "clear") props.api.ui.dialog.clear()
+        } catch {
+            props.api.ui.toast.show({ message: `Could not ${action} the goal`, variant: "error" })
+        }
+    }
+    if (props.dialog) props.api.keymap.layer(() => ({
+        mode: "modal",
+        commands: actions().map(({ name, key }) => ({ bind: key, title: `${name} goal`, run: () => update(name) })),
+    }))
 
     return (
         <box flexDirection="column">
-            <text fg={theme.text.base}><b>Goal</b></text>
+            <box flexDirection="row" justifyContent="space-between">
+                <text fg={theme.text.base}><b>Goal</b></text>
+                <Show when={props.dialog}><text fg={theme.text.muted} onMouseUp={() => props.api.ui.dialog.clear()}>esc</text></Show>
+            </box>
             <Show when={!goal.error} fallback={<text fg={theme.text.feedback.error.base}>Unable to load goal</text>}>
                 <Show when={goal()} fallback={
                     <text fg={theme.text.muted}>{goal.loading ? "Loading goal…" : "No goal set · /goal <objective>"}</text>
@@ -99,6 +141,11 @@ function GoalPanel(props: { api: Plugin.Context; sessionID: string }) {
                         </box>
                     )}
                 </Show>
+            </Show>
+            <Show when={actions().length}>
+                <box flexDirection="row" gap={2} marginTop={1}>
+                    {actions().map(({ name, key }) => <text fg={theme.text.muted} onMouseUp={() => void update(name)}>{name} {key}</text>)}
+                </box>
             </Show>
         </box>
     )

@@ -19,13 +19,18 @@ description: >-
 
 # Documentation Lookup
 
-Retrieve current documentation and code examples using an already available Context7 CLI.
-
-Do not install or upgrade Context7 as part of a documentation lookup. If `ctx7` is unavailable, report that limitation and use another authoritative documentation source. Install or upgrade it only after the user explicitly requests and approves that environment change.
+Use the installed Context7 CLI for documentation lookups. If `ctx7` is unavailable, say so and use
+another authoritative source. Install or upgrade the CLI only when the user explicitly requests
+and approves that separate change.
 
 ## Workflow
 
-Two-step process: resolve the library name to an ID, then query docs with that ID.
+Resolve the library name with `ctx7 library` before calling `ctx7 docs`. Skip resolution only when
+the user supplies a library ID in the form `/org/project` or `/org/project/version`.
+Use at most three Context7 calls per question. After the third, use the best result available.
+
+Before either call, remove sensitive or confidential information from the query, including API keys,
+passwords, other credentials, personal data, and proprietary code.
 
 ```bash
 # Step 1: Resolve library ID
@@ -34,10 +39,6 @@ ctx7 library <name> <query>
 # Step 2: Query documentation
 ctx7 docs <libraryId> <query>
 ```
-
-You MUST call `ctx7 library` first to obtain a valid library ID UNLESS the user explicitly provides a library ID in the format `/org/project` or `/org/project/version`.
-
-IMPORTANT: Do not run these commands more than 3 times per question. If you cannot find what you need after 3 attempts, use the best result you have.
 
 ## Step 1: Resolve a Library
 
@@ -49,7 +50,8 @@ ctx7 library nextjs "How to set up app router with middleware"
 ctx7 library prisma "How to define one-to-many relations with cascade delete"
 ```
 
-Always pass a `query` argument — it is required and directly affects result ranking. Use the user's intent to form the query, which helps disambiguate when multiple libraries share a similar name. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query.
+Pass both the library name and a `query` describing the user's task. Context7 uses the query to
+rank libraries with similar names.
 
 ### Result fields
 
@@ -102,7 +104,7 @@ ctx7 docs /prisma/prisma "How to define one-to-many relations with cascade delet
 
 ### Writing good queries
 
-The query directly affects the quality of results. Be specific and include relevant details. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query.
+Describe the specific API, version, or behavior in question.
 
 | Quality | Example |
 |---------|---------|
@@ -134,11 +136,10 @@ If a command fails with a quota error ("Monthly quota reached" or "quota exceede
 2. Suggest they authenticate for higher limits: `ctx7 login`
 3. If they cannot or choose not to authenticate, answer from training knowledge and clearly note it may be outdated
 
-Do not silently fall back to training data — always tell the user why Context7 was not used.
+When answering without Context7, tell the user why it was unavailable or unsuitable.
 
 ## Common Mistakes
 
 - Library IDs require a `/` prefix — `/facebook/react` not `facebook/react`
-- Always run `ctx7 library` first — `ctx7 docs react "hooks"` will fail without a valid ID
+- `ctx7 docs react "hooks"` fails because `react` is a name, not a resolved ID.
 - Use descriptive queries, not single words — `"React useEffect cleanup function"` not `"hooks"`
-- Do not include sensitive information (API keys, passwords, credentials) in queries

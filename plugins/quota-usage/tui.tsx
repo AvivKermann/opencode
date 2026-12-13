@@ -1,10 +1,16 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
-import { createTextAttributes } from "@opentui/core"
+import { createTextAttributes, MouseButton, type TextRenderable } from "@opentui/core"
 import { createSignal, Show } from "solid-js"
 import { QuotaUsageRpc, type QuotaEntry, type QuotaResult } from "./rpc.js"
 
 const BOLD = createTextAttributes({ bold: true })
+const POLL_INTERVAL_MS = 3 * 60 * 1000
+const TOKYO_NIGHT = { blue: "#7aa2f7", purple: "#bb9af7", orange: "#ff9e64" } as const
+
+function quotaColor(value: number, urgent: number, warning: number) {
+    return value <= urgent ? TOKYO_NIGHT.orange : value <= warning ? TOKYO_NIGHT.purple : TOKYO_NIGHT.blue
+}
 
 type UsageState =
     | { status: "loading"; updated?: number; data?: QuotaEntry[] }
@@ -26,8 +32,11 @@ export default Plugin.define({
         const [state, setState] = createSignal<UsageState>({ status: "loading" })
         const [visible, setVisible] = createSignal(true)
         let request: AbortController | undefined
+        let pollTimer: ReturnType<typeof setTimeout> | undefined
 
         const refresh = async () => {
+            clearTimeout(pollTimer)
+            pollTimer = setTimeout(refresh, POLL_INTERVAL_MS)
             request?.abort()
             const controller = new AbortController()
             request = controller
@@ -56,6 +65,37 @@ export default Plugin.define({
             append: "sidebar.content",
             render: () => <Show when={visible()}><QuotaUsagePanel api={api} state={state} /></Show>,
         })
+        const openQuota = () => {
+            api.ui.dialog.show(() => (
+                <box flexDirection="column">
+                    <box flexDirection="row" alignItems="center" gap={2} paddingX={3} paddingY={1} backgroundColor={api.theme.background.raised.base}>
+                        <text fg={api.theme.text.base} attributes={BOLD}>Quota Remaining</text>
+                        <text fg={api.theme.text.muted} flexGrow={1} truncate wrapMode="none">Updated {formatUpdatedAt(state().updated)}</text>
+                        <text fg={api.theme.text.muted} onMouseUp={() => api.ui.dialog.clear()}>esc</text>
+                    </box>
+                    <scrollbox height={quotaBodyRows(state())} maxHeight={Math.max(6, Math.floor(api.renderer.height * 0.6))} backgroundColor={api.theme.background.raised.high}>
+                        <box paddingX={3} paddingY={1} flexShrink={0}>
+                            <QuotaUsagePanel api={api} state={state} inDialog />
+                        </box>
+                    </scrollbox>
+                </box>
+            ))
+            api.ui.dialog.set({ size: "medium", centered: true })
+        }
+        api.keymap.layer(() => ({
+            mode: "global",
+            enabled: visible,
+            commands: [{ id: "quota-usage.open", title: "Show quota remaining", bind: "<leader>p", palette: true, run: openQuota }],
+            bindings: ["quota-usage.open"],
+        }))
+        const removeFooter = api.ui.slot({
+            append: "prompt.footer.status",
+            render: () => (
+                <Show when={visible()}>
+                    <text fg={api.theme.text.muted} wrapMode="none" truncate onMouseUp={openQuota}>{quotaSummary(state())}</text>
+                </Show>
+            ),
+        })
         const unsubscribe = api.data.listen(({ details: event }) => {
             if (event.type !== "session.execution.succeeded" &&
                 event.type !== "session.execution.failed" &&
@@ -67,16 +107,51 @@ export default Plugin.define({
         const unsubscribeCredentials = api.data.on("credential.switched", () => void refresh())
         void refresh()
         return () => {
+            clearTimeout(pollTimer)
             request?.abort()
             unsubscribe()
             unsubscribeCredentials()
+            removeFooter()
             removeSlot()
         }
     },
 })
 
-function QuotaUsagePanel(props: { api: Plugin.Context; state: () => UsageState }) {
+function quotaBodyRows(state: UsageState) {
+    const entries = state.data ?? []
+    const rows = entries.reduce((sum, entry) => sum + 1 + Number(entry.progress !== undefined)
+        + Number(entry.reset !== undefined) + Math.min(entry.expiries?.length ?? 0, 5), 0)
+    return 2 + Math.max(1, rows) + (state.status === "error" ? 2 : 0)
+}
+
+function quotaSummary(state: UsageState) {
+    if (state.status === "error") return "Quota unavailable ›"
+    const windows = state.data?.filter((entry) => entry.id === "primary" || entry.id === "secondary")
+    if (windows?.length) {
+        const limits = windows.map((entry, index) => {
+            const width = 8
+            const filled = Math.round(Math.max(0, Math.min(100, entry.remaining)) * width / 100)
+            const color = entry.remaining > 80 ? TOKYO_NIGHT.blue : entry.remaining < 30 ? TOKYO_NIGHT.orange : TOKYO_NIGHT.purple
+            return <span>{index ? " · " : ""}{Math.round(entry.remaining)}% <span style={{ fg: color }}>{"█".repeat(filled)}{"░".repeat(width - filled)}</span></span>
+        })
+        return <span>Quota left: {limits} ›</span>
+    }
+    return state.status === "loading" ? "Quota loading…" : "Quota details ›"
+}
+
+function QuotaUsagePanel(props: { api: Plugin.Context; state: () => UsageState; inDialog?: boolean }) {
     const theme = props.api.theme
+    const reviewReset = () => {
+        if (props.inDialog) props.api.ui.dialog.clear()
+        props.api.keymap.dispatch("local.redeem-reset.confirm")
+    }
+    const extraUsageColor = (entry: QuotaEntry) => {
+        if (entry.id !== "extra-usage" || entry.progress === undefined) return undefined
+        return quotaColor(entry.progress, 10, 25)
+    }
+    const countdown = (seconds: number) => {
+        return <span style={{ fg: quotaColor(seconds, 86_400, 7 * 86_400) }}>{formatRelativeSeconds(seconds)}</span>
+    }
     const data = () => props.state().data ?? []
     const errorMessage = () => {
         const state = props.state()
@@ -84,32 +159,83 @@ function QuotaUsagePanel(props: { api: Plugin.Context; state: () => UsageState }
     }
     return (
         <box flexDirection="column">
-            <box flexDirection="row">
-                <text fg={theme.text.base} attributes={BOLD}>Quota Remaining</text>
-                {props.state().status === "loading" ? <text fg={theme.text.feedback.info.base}> loading…</text> : null}
-            </box>
-            <text fg={theme.text.muted}>Updated {formatUpdatedAt(props.state().updated)}</text>
+            <Show when={!props.inDialog}>
+                <box flexDirection="row">
+                    <text fg={theme.text.base} attributes={BOLD}>Quota Remaining</text>
+                    {props.state().status === "loading" ? <text fg={theme.text.feedback.info.base}> loading…</text> : null}
+                </box>
+                <text fg={theme.text.muted}>Updated {formatUpdatedAt(props.state().updated)}</text>
+            </Show>
             {errorMessage() ? <text fg={theme.text.feedback.error.base}>{truncate(errorMessage() ?? "")}</text> : null}
             {data().length === 0 ? <text fg={theme.text.muted}>Waiting for usage data…</text> : null}
             {data().map((entry) => (
                 <box flexDirection="column">
-                    <text fg={theme.text.muted}>{formatQuotaEntry(entry)}</text>
+                    <text fg={theme.text.muted}>{entry.name}: <span style={{ fg: extraUsageColor(entry) ?? theme.text.muted }}>{formatQuotaValue(entry)}</span></text>
                     {entry.progress !== undefined ? (
                         <box height={1} width="100%" backgroundColor={theme.background.raised.base}>
-                            {entry.progress > 0 ? <box height={1} width={`${entry.progress}%`} backgroundColor={theme.text.feedback.info.base} /> : null}
+                            {entry.progress > 0 ? <box height={1} width={`${entry.progress}%`} backgroundColor={extraUsageColor(entry) ?? theme.text.feedback.info.base} /> : null}
                         </box>
                     ) : null}
-                    {entry.reset ? <text fg={theme.text.muted}>  {entry.reset}</text> : null}
+                    {entry.reset !== undefined ? <text fg={theme.text.muted}>  resets in {countdown(entry.reset)}</text> : null}
+                    {entry.expiries?.slice(0, 4).map((seconds, index) => (
+                        <box flexDirection="row" gap={1}>
+                            <text fg={theme.text.muted}>  • {countdown(seconds)}</text>
+                            {entry.id === "reset-credits" && index === 0 ? (
+                                <RedeemButton theme={theme} onClick={reviewReset} />
+                            ) : null}
+                        </box>
+                    ))}
+                    {entry.expiries && entry.expiries.length > 4 ? <text fg={theme.text.muted}>  +{entry.expiries.length - 4} more</text> : null}
                 </box>
             ))}
         </box>
     )
 }
 
-function formatQuotaEntry(entry: QuotaEntry) {
+function RedeemButton(props: { theme: Plugin.Context["theme"]; onClick: () => void }) {
+    let label: TextRenderable
+    let pressed = false
+    const underline = createTextAttributes({ underline: true })
+    return (
+        <text
+            ref={(element: TextRenderable) => { label = element }}
+            fg={props.theme.text.feedback.info.base}
+            onMouseOver={() => { label.attributes = underline }}
+            onMouseOut={() => {
+                pressed = false
+                label.attributes = 0
+                label.fg = props.theme.text.feedback.info.base
+            }}
+            onMouseDown={(event) => {
+                if (event.button !== MouseButton.LEFT) return
+                pressed = true
+                label.attributes = underline
+                label.fg = "#ffffff"
+            }}
+            onMouseUp={(event) => {
+                if (event.button !== MouseButton.LEFT || !pressed) return
+                pressed = false
+                label.fg = props.theme.text.feedback.info.base
+                props.onClick()
+            }}
+        >[Redeem]</text>
+    )
+}
+
+function formatQuotaValue(entry: QuotaEntry) {
     const window = entry.window ? ` (${entry.window})` : ""
     const info = entry.info ? ` ${entry.info}` : ""
-    return truncate(`${entry.name}: ${entry.remaining}${entry.unit}${window}${info}`, 72)
+    return truncate(`${entry.remaining}${entry.unit}${window}${info}`, 72 - entry.name.length - 2)
+}
+
+function formatRelativeSeconds(seconds: number) {
+    if (seconds <= 0) return "now"
+    const minutes = Math.floor(seconds / 60)
+    const hours = Math.floor(minutes / 60)
+    const days = Math.floor(hours / 24)
+    if (days > 0) return `${days}d ${hours % 24}h ${minutes % 60}m`
+    if (hours > 0) return `${hours}h ${minutes % 60}m`
+    return `${minutes}m`
 }
 
 function formatUpdatedAt(timestamp?: number) {

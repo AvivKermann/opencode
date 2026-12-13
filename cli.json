@@ -5,13 +5,22 @@
   },
   "plugins": [
     "-opencode.sidebar.mcp",
-    "./plugins/quota-usage/tui.tsx",
-    "./plugins/goal-sidebar/tui.tsx",
-    "./plugins/skills-sidebar/tui.tsx",
-    "./plugins/notification/tui.ts",
-    "./plugins/workmux-status/tui.ts",
-    "./plugins/tmux-tabs/tui.ts",
-    "./plugins/spotify/tui.tsx"
+    "./plugins/spotify/tui.tsx",
+    "./plugins/quota-usage",
+    "./plugins/redeem-reset",
+    "./plugins/goal-sidebar",
+    "./plugins/skills-sidebar",
+    "./plugins/notification",
+    "./plugins/workmux-status",
+    "./plugins/tmux-tabs",
+    "./plugins/find-in-session",
+    "./plugins/hebrew-rtl",
+    {
+      "package": "./plugins/link-clicks",
+      "options": {
+        "previewKeys": { "up": "k", "down": "j" }
+      }
+    }
   ],
   "diffs": {
     "wrap": "word"
@@ -20,7 +29,7 @@
     "mode": "off"
   },
   "session": {
-    "sidebar": "auto",
+    "sidebar": "hide",
     "scrollbar": false,
     "thinking": "hide"
   },

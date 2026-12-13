@@ -119,8 +119,8 @@ function parseRateLimitWindow(id: string, name: string, snapshot: Record<string,
     const windowSeconds = toNumber(snapshot.limit_window_seconds)
     const entry: QuotaEntry = { id, name, remaining, unit: "%", progress: remaining }
     if (windowSeconds) entry.window = describeWindow(windowSeconds)
-    if (resetAfter !== null) entry.reset = `resets in ${formatRelativeSeconds(resetAfter)}`
-    else if (resetAt !== null) entry.reset = `resets at ${new Date(resetAt * 1000).toLocaleTimeString()}`
+    if (resetAfter !== null) entry.reset = resetAfter
+    else if (resetAt !== null) entry.reset = Math.ceil(resetAt - Date.now() / 1000)
     return entry
 }
 
@@ -136,14 +136,12 @@ function extractResetCreditEntry(payload: unknown): QuotaEntry | null {
             .filter((expiresAt) => Number.isFinite(expiresAt) && expiresAt > now)
             .sort((left, right) => left - right)
         : []
-    const expirySummary = expiries.slice(0, 4).map((expiresAt) => formatRelativeSeconds(Math.ceil((expiresAt - now) / 1000)))
-    if (expiries.length > 4) expirySummary.push(`+${expiries.length - 4}`)
     return {
         id: "reset-credits",
         name: "Limit Reset Credits",
         remaining: availableCount,
         unit: " available",
-        ...(expirySummary.length > 0 ? { reset: `expires in ${expirySummary.join(" | ")}` } : {}),
+        expiries: expiries.map((expiresAt) => Math.ceil((expiresAt - now) / 1000)),
     }
 }
 
@@ -164,16 +162,4 @@ function describeWindow(seconds: number) {
     const minutes = Math.round(seconds / 60)
     if (minutes >= 60 && minutes % 60 === 0) return `${minutes / 60}h window`
     return `${minutes}m window`
-}
-
-function formatRelativeSeconds(seconds: number) {
-    if (seconds <= 0) return "now"
-    const minutes = Math.floor(seconds / 60)
-    const hours = Math.floor(minutes / 60)
-    const days = Math.floor(hours / 24)
-    const remainingHours = hours % 24
-    const remainingMinutes = minutes % 60
-    if (days > 0) return `${days}d ${remainingHours}h ${remainingMinutes}m`
-    if (hours > 0) return `${hours}h ${remainingMinutes}m`
-    return `${minutes}m`
 }

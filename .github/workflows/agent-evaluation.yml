@@ -1,24 +1,20 @@
 name: Agent Evaluation
-
 on:
   workflow_dispatch:
     inputs:
       model:
         description: OpenAI model reference (openai/...)
         required: true
-        default: openai/gpt-6-astra
+        default: openai/gpt-6.2-astra
         type: string
   push:
     branches:
       - main
-
 permissions:
   contents: read
-
 concurrency:
   group: agent-evaluation
   cancel-in-progress: false
-
 jobs:
   evaluate:
     name: Agent evaluation without MCP (informational)
@@ -30,14 +26,13 @@ jobs:
       run:
         shell: bash
     env:
-      AGENT_TEST_MODEL: ${{ inputs.model || vars.AGENT_TEST_MODEL || 'openai/gpt-6-astra' }}
+      AGENT_TEST_MODEL: ${{ inputs.model || vars.AGENT_TEST_MODEL || 'openai/gpt-6.2-astra' }}
       AGENT_TEST_TIMEOUT_MS: "180000"
     steps:
       - name: Checkout committed setup
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-
       - name: Check model credential
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -50,17 +45,10 @@ jobs:
             openai/*) ;;
             *) echo '::error::This workflow supplies OpenAI credentials; select an openai/... model.'; exit 1 ;;
           esac
-
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: "26"
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
       - name: Disable MCP servers in the CI checkout
         run: |
           node --input-type=module <<'JS'
@@ -72,35 +60,32 @@ jobs:
           writeFileSync('opencode.json', JSON.stringify(config, null, 4) + '\n');
           console.log('CI profile: all configured MCP servers disabled.');
           JS
-
       - name: Install dependencies
         run: |
+          python3 -m pip install --target "$RUNNER_TEMP/skill-python" -r skills/summarize-change/requirements.txt
+          echo "PYTHONPATH=$RUNNER_TEMP/skill-python" >> "$GITHUB_ENV"
           if [ -f package-lock.json ]; then
             npm ci
           else
             npm install --no-audit --no-fund
           fi
-
       - name: Install pinned OpenCode
         run: |
           npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-audit --no-fund @opencode/cli@2.1.4
           echo "$RUNNER_TEMP/opencode-cli/node_modules/.bin" >> "$GITHUB_PATH"
-
       - name: Verify OpenCode version
         run: |
           version="$(opencode --version)"
           echo "OpenCode $version"
           version="${version#opencode v}"
           test "$version" = "2.1.4"
-
       - name: Evaluate all behavior families
         id: evaluation
         continue-on-error: true
         env:
           AGENT_TEST_TMPDIR: ${{ runner.temp }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: npm run test:agents -- --format json:logs/agent-tests/report.json
-
+        run: npm run test:agents -- --parallel 42 --format json:logs/agent-tests/report.json
       - name: Publish evaluation status
         if: always()
         env:
@@ -116,7 +101,6 @@ jobs:
           if [ "$EVALUATION_OUTCOME" = failure ]; then
             echo '::warning::Agent evaluation failed; inspect the uploaded evidence.'
           fi
-
       - name: Upload evaluation evidence
         if: always()
         uses: actions/upload-artifact@v7
