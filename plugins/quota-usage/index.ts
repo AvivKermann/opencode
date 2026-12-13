@@ -117,15 +117,11 @@ function parseRateLimitWindow(id: string, name: string, snapshot: Record<string,
     const resetAfter = toNumber(snapshot.reset_after_seconds)
     const resetAt = toNumber(snapshot.reset_at)
     const windowSeconds = toNumber(snapshot.limit_window_seconds)
-    return {
-        id,
-        name,
-        remaining,
-        unit: "%",
-        progress: remaining,
-        window: windowSeconds ? describeWindow(windowSeconds) : undefined,
-        reset: resetAfter !== null ? `resets in ${formatRelativeSeconds(resetAfter)}` : resetAt !== null ? `resets at ${new Date(resetAt * 1000).toLocaleTimeString()}` : undefined,
-    }
+    const entry: QuotaEntry = { id, name, remaining, unit: "%", progress: remaining }
+    if (windowSeconds) entry.window = describeWindow(windowSeconds)
+    if (resetAfter !== null) entry.reset = `resets in ${formatRelativeSeconds(resetAfter)}`
+    else if (resetAt !== null) entry.reset = `resets at ${new Date(resetAt * 1000).toLocaleTimeString()}`
+    return entry
 }
 
 function extractResetCreditEntry(payload: unknown): QuotaEntry | null {
@@ -147,7 +143,7 @@ function extractResetCreditEntry(payload: unknown): QuotaEntry | null {
         name: "Limit Reset Credits",
         remaining: availableCount,
         unit: " available",
-        reset: expirySummary.length > 0 ? `expires in ${expirySummary.join(" | ")}` : undefined,
+        ...(expirySummary.length > 0 ? { reset: `expires in ${expirySummary.join(" | ")}` } : {}),
     }
 }
 
