@@ -19,14 +19,19 @@ function localPath(target: string, directory: string) {
   return name.startsWith("~/") ? resolve(homedir(), name.slice(2)) : resolve(directory, name)
 }
 
-export async function openHtmlFile(href: string, directory: string) {
+export async function openExternalFile(href: string, directory: string) {
   const target = href.split(/[?#]/, 1)[0]
   if (!target || target.startsWith("//") || /^(?!file:)[a-z][a-z\d+.-]*:/i.test(target)) return false
   const path = localPath(target, directory)
-  if (!/\.html?$/i.test(path)) return false
+  const isHtml = /\.html?$/i.test(path)
+  if (!isHtml && !/\.mp4$/i.test(path)) return false
   if (!(await stat(path)).isFile()) throw new Error("The link does not point to a regular file.")
-  const url = pathToFileURL(path).href + href.slice(target.length)
-  await openExternal(url, { app: { name: apps.browser } })
+  if (isHtml) {
+    const url = pathToFileURL(path).href + href.slice(target.length)
+    await openExternal(url, { app: { name: apps.browser } })
+  } else {
+    await openExternal(path)
+  }
   return true
 }
 

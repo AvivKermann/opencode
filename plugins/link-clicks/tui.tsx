@@ -2,7 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { MouseButton, ScrollBoxRenderable, type BoxRenderable, type Renderable } from "@opentui/core"
 import { onCleanup, onMount } from "solid-js"
 import { FilePreview } from "./preview.tsx"
-import { openHtmlFile } from "./file.ts"
+import { openExternalFile } from "./file.ts"
 import { LinkPicker } from "./picker.tsx"
 
 // In OpenCode 2.4.4 the transcript scrollbox and composer are in the same
@@ -69,7 +69,7 @@ export default Plugin.define({
               return
             }
             try {
-              if (await openHtmlFile(href, directory)) return
+              if (await openExternalFile(href, directory)) return
             } catch (error) {
               context.ui.toast.show({ message: String(error), variant: "error" })
               return

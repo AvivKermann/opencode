@@ -5,7 +5,7 @@ import open from "open"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { responseLinks, type ResponseLink } from "./links.ts"
 import { FilePreview } from "./preview.tsx"
-import { openHtmlFile } from "./file.ts"
+import { openExternalFile } from "./file.ts"
 
 type ReplyLink = ResponseLink & { reply: number; heading: string }
 
@@ -82,7 +82,7 @@ export function LinkPicker(props: { context: Plugin.Context; sessionID: string; 
     try {
       if (/^https?:/i.test(link.href)) {
         await open(new URL(link.href).href)
-      } else if (!await openHtmlFile(link.href, props.directory)) {
+      } else if (!await openExternalFile(link.href, props.directory)) {
         setPreview(link)
         return
       }
